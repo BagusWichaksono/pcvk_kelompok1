@@ -1,0 +1,47 @@
+# Konfigurasi dasar eksperimen (HOG + SVM) — dipakai bersama oleh ml/ dan app/.
+# Nilai di bawah adalah placeholder fase A; tuning dilakukan pada fase lanjutan.
+
+seed: 42
+
+data:
+  # Root dataset RDD2020 (struktur: <split>/images + <split>/annotations/xmls)
+  raw_dir: archive/raw/rdd2020
+  patches_dir: archive/processed/patches
+  features_dir: archive/features
+  manifests_dir: archive/manifests
+  splits: [train, validation, test]
+  classes: [D00, D10, D20, D40]
+
+preprocess:
+  # Ukuran patch hasil crop bounding box (persegi) sebelum ekstraksi fitur
+  patch_size: 128
+  grayscale: true
+
+features:
+  # Parameter HOG (Histogram of Oriented Gradients)
+  method: hog
+  hog:
+    orientations: 9
+    pixels_per_cell: [8, 8]
+    cells_per_block: [2, 2]
+    block_norm: L2-Hys
+
+model:
+  # Parameter SVM (RBF) — tuning via GridSearchCV pada fase lanjutan
+  type: svc
+  kernel: rbf
+  C: 1.0
+  gamma: scale
+  class_weight: balanced
+
+evaluation:
+  metrics: [accuracy, precision, recall, f1]
+  confusion_matrix: true
+  cv_folds: 5
+
+paths:
+  artifacts_dir: artifacts
+  models_dir: artifacts/models
+  metrics_dir: artifacts/metrics
+  metadata_dir: artifacts/metadata
+  figures_dir: reports/figures

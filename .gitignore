@@ -1,0 +1,16 @@
+# Environment & cache
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Data mentah & hasil (besar, tidak di-commit)
+archive/raw/
+archive/processed/
+archive/features/
+artifacts/models/
+
+# File sementara
+tmp_*.txt
+.DS_Store
