@@ -9,6 +9,7 @@ __pycache__/
 archive/raw/
 archive/processed/
 archive/features/
+archive/reference/
 artifacts/models/
 
 # File sementara
