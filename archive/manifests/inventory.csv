@@ -1,0 +1,4 @@
+split,country,images,xmls
+train,Czech,2829,2829
+train,India,7706,7706
+train,Japan,10506,10506

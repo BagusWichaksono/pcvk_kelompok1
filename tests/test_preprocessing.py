@@ -111,3 +111,14 @@ def test_qc_flags_too_dark_and_too_small() -> None:
     reasons = check_patch(dark)
     assert any("terlalu kecil" in r for r in reasons)
     assert any("terlalu gelap" in r for r in reasons)
+
+
+def test_resize_patch_preserves_aspect_ratio_without_black_bars() -> None:
+    """Letterbox: rasio aspek dijaga, sisa ruang diisi replikasi tepi (bukan hitam)."""
+    patch = np.full((20, 60, 3), 200, dtype=np.uint8)
+    out = resize_patch(patch, 128)
+
+    assert out.shape == (128, 128, 3)
+    # Citra 3:1 di-resize -> tinggi kecil, padding atas/bawah; tepi ikut warna asli.
+    assert out.min() >= 190
+    assert np.array_equal(out[0, :], out[64, :])

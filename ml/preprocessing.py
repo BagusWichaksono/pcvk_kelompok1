@@ -63,8 +63,30 @@ def crop_bbox(
 
 
 def resize_patch(patch: np.ndarray, size: int) -> np.ndarray:
-    """Resize patch menjadi persegi `size x size` (interpolasi area)."""
-    return cv2.resize(patch, (size, size), interpolation=cv2.INTER_AREA)
+    """Ubah patch menjadi `size x size` TANPA merusak rasio aspek (letterbox).
+
+    Sisi terpanjang diskalakan ke `size`, lalu sisa ruang diisi dengan
+    mereplikasi piksel tepi (`BORDER_REPLICATE`). Replikasi dipilih agar tidak
+    memunculkan garis hitam yang bisa mengacaukan fitur warna/GLCM pada Fase C.
+    """
+    h, w = patch.shape[:2]
+    if h == 0 or w == 0:
+        raise ValueError("patch kosong")
+    scale = min(size / w, size / h)
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+    resized = cv2.resize(patch, (new_w, new_h), interpolation=interpolation)
+
+    top = (size - new_h) // 2
+    bottom = size - new_h - top
+    left = (size - new_w) // 2
+    right = size - new_w - left
+    if top or bottom or left or right:
+        resized = cv2.copyMakeBorder(
+            resized, top, bottom, left, right, borderType=cv2.BORDER_REPLICATE
+        )
+    return resized
 
 
 def make_augmentations(patch: np.ndarray) -> dict[str, np.ndarray]:

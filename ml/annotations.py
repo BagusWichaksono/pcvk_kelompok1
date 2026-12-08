@@ -109,12 +109,37 @@ def parse_xml(xml_path: str | Path, image_dir: str | Path | None = None) -> Anno
     return ann
 
 
-def validate_annotation(ann: Annotation) -> list[str]:
-    """Cek anotasi terhadap gambar aslinya; kembalikan daftar alasan tolak.
+def partition_objects(ann: Annotation) -> tuple[list[BBox], list[BBox]]:
+    """Pisahkan objek target (D00/D10/D20/D40) dan objek label lain.
 
-    Aturan: gambar harus ada, filename harus sama, bbox harus memenuhi
-    xmax > xmin & ymax > ymin, bbox berada di dalam batas citra, dan
-    `class_id` termasuk kelas yang didukung.
+    Pengembalian: `(objek_target, objek_non_target)`. Label non-target tetap
+    dicatat oleh pemanggil, tetapi tidak membatalkan seluruh gambar.
+    """
+    target = [b for b in ann.objects if b.class_id in CLASSES]
+    non_target = [b for b in ann.objects if b.class_id not in CLASSES]
+    return target, non_target
+
+
+def bbox_reason(b: BBox, width: int = 0, height: int = 0) -> str | None:
+    """Alasan satu bbox tidak dapat dipakai (None = bbox layak).
+
+    Aturan: `xmax > xmin`, `ymax > ymin`, dan (bila ukuran citra diketahui)
+    bbox harus berada di dalam batas citra.
+    """
+    if b.xmax <= b.xmin or b.ymax <= b.ymin:
+        return "bbox terbalik/kosong"
+    if width > 0 and height > 0:
+        if b.xmin < 0 or b.ymin < 0 or b.xmax > width or b.ymax > height:
+            return "bbox keluar batas citra"
+    return None
+
+
+def validate_image(ann: Annotation, require_target: bool = True) -> list[str]:
+    """Validasi tingkat GAMBAR: masalah fatal yang membuat gambar tak terpakai.
+
+    Berbeda dari `validate_annotation`, fungsi ini **tidak** menolak gambar
+    hanya karena ada satu objek berlabel non-target atau satu bbox bermasalah;
+    objek seperti itu dibuang per objek oleh pemanggil.
     """
     reasons: list[str] = []
 
@@ -128,7 +153,7 @@ def validate_annotation(ann: Annotation) -> list[str]:
     if ann.width <= 0 or ann.height <= 0:
         reasons.append("ukuran citra tidak valid")
     elif ann.image_path is not None and ann.image_path.exists():
-        from PIL import Image  # pillow tersedia lewat matplotlib
+        from PIL import Image  # pillow tersedia lewat dependency proyek
 
         try:
             with Image.open(ann.image_path) as img:
@@ -138,18 +163,30 @@ def validate_annotation(ann: Annotation) -> list[str]:
         except Exception:  # noqa: BLE001 - citra rusak tetap dilaporkan
             reasons.append("citra tidak dapat dibuka")
 
-    if not ann.objects:
-        reasons.append("tidak ada objek berlabel")
+    if require_target:
+        target, non_target = partition_objects(ann)
+        if not target:
+            if non_target:
+                labels = ", ".join(sorted({b.class_id for b in non_target}))
+                reasons.append(f"tidak ada objek kelas target (label non-target: {labels})")
+            else:
+                reasons.append("tidak ada objek berlabel")
+    return reasons
 
-    for b in ann.objects:
-        tag = f"obj{ann.objects.index(b)}"
-        if b.class_id not in CLASSES:
-            reasons.append(f"{tag}: kelas tidak dikenal ({b.class_id!r})")
-        if b.xmax <= b.xmin or b.ymax <= b.ymin:
-            reasons.append(f"{tag}: bbox terbalik/kosong")
-        elif ann.width > 0 and ann.height > 0:
-            if b.xmin < 0 or b.ymin < 0 or b.xmax > ann.width or b.ymax > ann.height:
-                reasons.append(f"{tag}: bbox keluar batas citra")
+
+def validate_annotation(ann: Annotation) -> list[str]:
+    """Validasi lengkap satu XML (tingkat gambar + setiap bbox target).
+
+    Dipertahankan untuk pemakaian langsung/tes. Pipeline dataset memakai
+    `validate_image` + `bbox_reason` agar penolakan terjadi per objek, bukan
+    per gambar (sesuai rencana T05/T06).
+    """
+    reasons = list(validate_image(ann))
+    target, _ = partition_objects(ann)
+    for b in target:
+        reason = bbox_reason(b, ann.width, ann.height)
+        if reason:
+            reasons.append(f"obj{b.object_index}: {reason}")
     return reasons
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ml.annotations import BBox, parse_xml, validate_annotation
+from ml.annotations import BBox, parse_xml, partition_objects, validate_annotation
 
 XML_TEMPLATE = """<annotation>
   <folder>images</folder>
@@ -64,7 +64,7 @@ def test_parse_xml_without_object(tmp_path: Path) -> None:
 
 
 def test_validate_rejects_unknown_class(tmp_path: Path) -> None:
-    """Kelas di luar D00/D10/D20/D40 harus ditolak dengan alasan jelas."""
+    """Gambar tanpa objek target (hanya D44) ditolak, labelnya dicatat."""
     _make_image(tmp_path, "Czech_000003.jpg")
     objects = OBJECT_TEMPLATE.format(name="D44", xmin=10, ymin=10, xmax=60, ymax=60)
     xml = _write_xml(tmp_path, "Czech_000003.jpg", objects)
@@ -72,7 +72,24 @@ def test_validate_rejects_unknown_class(tmp_path: Path) -> None:
 
     reasons = validate_annotation(ann)
 
-    assert any("kelas tidak dikenal" in r for r in reasons)
+    assert any("tidak ada objek kelas target" in r for r in reasons)
+    assert any("D44" in r for r in reasons)
+
+
+def test_validate_keeps_image_with_mixed_target_and_non_target(tmp_path: Path) -> None:
+    """Gambar dengan D00 + D44 tetap valid; hanya objek non-target yang dibuang."""
+    _make_image(tmp_path, "Czech_000007.jpg")
+    objects = (
+        OBJECT_TEMPLATE.format(name="D00", xmin=10, ymin=10, xmax=80, ymax=80)
+        + OBJECT_TEMPLATE.format(name="D44", xmin=100, ymin=100, xmax=180, ymax=180)
+    )
+    xml = _write_xml(tmp_path, "Czech_000007.jpg", objects)
+    ann = parse_xml(xml, image_dir=tmp_path / "images")
+
+    assert validate_annotation(ann) == []
+    target, non_target = partition_objects(ann)
+    assert [b.class_id for b in target] == ["D00"]
+    assert [b.class_id for b in non_target] == ["D44"]
 
 
 def test_validate_rejects_out_of_bounds_bbox(tmp_path: Path) -> None:

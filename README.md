@@ -10,21 +10,23 @@ fitur HOG + klasifier SVM.
 | Tugas | Hasil |
 |---|---|
 | T03 Dataset mentah RDD2020 | `archive/raw/rdd2020/` (train, test1, test2 × Czech/India/Japan) |
-| T04 Inventaris dataset | `notebooks/01_dataset_exploration.ipynb` |
-| T05 Parser XML PASCAL VOC | `ml/annotations.py` |
+| T04 Inventaris dataset | `archive/manifests/inventory.csv`, `notebooks/01_dataset_exploration.ipynb` |
+| T05 Parser XML PASCAL VOC | `ml/annotations.py` (filter label per objek) |
 | T06 Validasi gambar/label/bbox | `archive/manifests/rejected_samples.csv` |
 | T07 Manifest anotasi | `archive/manifests/annotations.csv` + `reports/figures/` |
-| T08 Split group-aware | `archive/manifests/splits.csv` |
+| T08 Split group-aware | `archive/manifests/splits.csv` (`image_id`, `group_id`, `split`) |
 | T09 Crop patch bbox | `archive/processed/patches/<split>/<class>/` + `patches.csv` |
 | T10 Quality control patch | `ml/qc.py`, `notebooks/02_annotation_and_cropping.ipynb` |
 | T11 Dokumentasi & test | `docs/DATA_DICTIONARY.md`, `tests/` |
 
 ## Cara menjalankan pipeline dataset
 ```bash
-python -m ml.prepare_dataset               # T03-T09: manifest -> validasi -> split -> crop
-python -m ml.prepare_dataset --stage split # berhenti setelah split
-python -m ml.qc                            # T10: quality control patch
-python -m pytest tests -q                  # T11: test pipeline dataset
+python -m ml.prepare_dataset --stage manifest  # T04/T06/T07: inventaris + manifest
+python -m ml.prepare_dataset --stage split     # T08: kelompok + split 70/15/15
+python -m ml.prepare_dataset --stage patch     # T09: crop + resize + augmentasi train
+python -m ml.prepare_dataset                   # semua tahap
+python -m ml.qc                                # T10: quality control patch
+python -m pytest tests -q                      # T11: test pipeline dataset
 ```
 
 ## Struktur

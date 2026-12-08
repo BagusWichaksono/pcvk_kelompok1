@@ -11,8 +11,10 @@ from ml.dataset import (
     assert_no_leakage,
     build_manifest,
     class_counts,
+    compute_groups,
     duplicate_images_by_name,
     group_aware_split,
+    group_size_stats,
     inventory_split,
     make_image_key,
     split_counts,
@@ -150,3 +152,106 @@ def test_make_image_key_prefixes_country() -> None:
     """ID gambar memakai prefix negara sehingga unik global."""
     assert make_image_key("Japan", "Japan_000123.jpg") == "Japan/Japan_000123"
 
+
+
+def _write_multi_object_sample(
+    root: Path, split: str, country: str, name: str, objects: list[tuple[str, tuple[int, int, int, int]]]
+) -> None:
+    """Buat satu gambar + XML dengan beberapa objek (kelas & bbox berbeda)."""
+    img_dir = root / split / country / "images"
+    xml_dir = root / split / country / "annotations" / "xmls"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(img_dir / f"{name}.jpg"), np.full((200, 200, 3), 7, dtype=np.uint8))
+    body = "".join(
+        "<object><name>{}</name><bndbox><xmin>{}</xmin><ymin>{}</ymin>"
+        "<xmax>{}</xmax><ymax>{}</ymax></bndbox></object>".format(cls, *bbox)
+        for cls, bbox in objects
+    )
+    (xml_dir / f"{name}.xml").write_text(
+        f'<annotation><filename>{name}.jpg</filename>'
+        f"<size><depth>3</depth><width>200</width><height>200</height></size>"
+        f"{body}</annotation>",
+        encoding="utf-8",
+    )
+
+
+def test_build_manifest_keeps_target_objects_and_logs_non_target(tmp_path: Path) -> None:
+    """Campuran D00 + D44: objek D00 masuk manifest, D44 dicatat sebagai ditolak."""
+    _write_multi_object_sample(
+        tmp_path,
+        "train",
+        "Czech",
+        "Czech_000010",
+        [("D00", (10, 10, 80, 80)), ("D44", (100, 100, 150, 150))],
+    )
+
+    rows, rejected = build_manifest(tmp_path, splits=("train",))
+
+    assert [r["class_id"] for r in rows] == ["D00"]
+    assert len(rejected) == 1
+    assert "D44" in rejected[0]["reasons"]
+
+
+def test_build_manifest_drops_only_invalid_bbox_object(tmp_path: Path) -> None:
+    """Satu bbox keluar batas tidak membatalkan objek lain pada gambar yang sama."""
+    _write_multi_object_sample(
+        tmp_path,
+        "train",
+        "India",
+        "India_000010",
+        [("D00", (10, 10, 80, 80)), ("D20", (150, 150, 400, 400))],
+    )
+
+    rows, rejected = build_manifest(tmp_path, splits=("train",))
+
+    assert [r["class_id"] for r in rows] == ["D00"]
+    assert any("keluar batas citra" in r["reasons"] for r in rejected)
+
+
+def test_group_split_keeps_each_class_in_every_split() -> None:
+    """Split stratified: tiap kelas dominan muncul di train, validation, test."""
+    rows = []
+    for cls in ("D00", "D10", "D20", "D40"):
+        for i in range(10):
+            rows.append({"image_id": f"Czech/{cls}_{i:03d}", "class_id": cls})
+
+    groups = compute_groups(rows)
+    assignment = group_aware_split(rows, groups=groups, seed=3)
+
+    for split in ("train", "validation", "test"):
+        classes = {r["class_id"] for r in rows if assignment[r["image_id"]] == split}
+        assert classes == {"D00", "D10", "D20", "D40"}
+
+
+def test_compute_groups_merges_near_duplicate_images(tmp_path: Path) -> None:
+    """Dua gambar yang hanya beda 1 piksel harus masuk satu kelompok."""
+    base = np.zeros((80, 80, 3), dtype=np.uint8)
+    base[:, :40] = 200
+    p1 = tmp_path / "a.jpg"
+    p2 = tmp_path / "b.jpg"
+    p3 = tmp_path / "c.jpg"
+    cv2.imwrite(str(p1), base)
+    changed = base.copy()
+    changed[0, 0, 0] = 1
+    cv2.imwrite(str(p2), changed)
+    cv2.imwrite(str(p3), np.random.default_rng(1).integers(0, 255, (80, 80, 3), dtype=np.uint8))
+
+    rows = [{"image_id": "Czech/a"}, {"image_id": "Czech/b"}, {"image_id": "Czech/c"}]
+    groups = compute_groups(
+        rows,
+        image_paths={"Czech/a": str(p1), "Czech/b": str(p2), "Czech/c": str(p3)},
+        near_dup_hamming=6,
+    )
+
+    assert groups["Czech/a"] == groups["Czech/b"]
+    assert groups["Czech/c"] != groups["Czech/a"]
+
+
+def test_group_size_stats_counts_merged_images() -> None:
+    """Statistik kelompok: 3 gambar, 2 kelompok, 1 gambar tergabung."""
+    groups = {"Czech/a": "Czech/a", "Czech/b": "Czech/a", "Czech/c": "Czech/c"}
+    stats = group_size_stats(groups)
+    assert stats["n_groups"] == 2
+    assert stats["n_images"] == 3
+    assert stats["merged_images"] == 1

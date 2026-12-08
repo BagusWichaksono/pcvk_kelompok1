@@ -9,13 +9,28 @@ data:
   patches_dir: archive/processed/patches
   features_dir: archive/features
   manifests_dir: archive/manifests
-  splits: [train, validation, test]
+  # Subset mentah yang dibaca. Hanya 'train' punya ground-truth XML.
+  raw_splits: [train]
   classes: [D00, D10, D20, D40]
+  # Pembagian per kelompok gambar (T08), bukan per patch.
+  split_ratios:
+    train: 0.70
+    validation: 0.15
+    test: 0.15
+  # dHash: gabungkan gambar yang jarak Hamming-nya <= nilai ini ke satu
+  # kelompok split. 0 = nonaktif (hanya exact-duplicate SHA-1 yang digabung).
+  near_dup_hamming: 6
 
 preprocess:
   # Ukuran patch hasil crop bounding box (persegi) sebelum ekstraksi fitur
   patch_size: 128
   grayscale: true
+  # Margin di sekitar bbox (fraksi ukuran bbox) agar konteks jalan ikut.
+  bbox_padding: 0.10
+  # Bbox dengan sisi terpendek di bawah ini tidak di-crop (terlalu kecil).
+  min_bbox_side: 16
+  # Augmentasi (flip + rot90) hanya diterapkan pada split train.
+  augment_train: true
 
 features:
   # Parameter HOG (Histogram of Oriented Gradients)
