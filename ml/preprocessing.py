@@ -1,0 +1,103 @@
+"""Crop patch dari bounding box berlabel (T09) + augmentasi ringan."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ml.utils import get_logger
+
+logger = get_logger("ml.preprocessing")
+
+# Header CSV metadata patch hasil crop.
+PATCH_FIELDS = [
+    "patch_path",
+    "split",
+    "class_id",
+    "country",
+    "source_image_id",
+    "object_index",
+    "bbox_xmin",
+    "bbox_ymin",
+    "bbox_xmax",
+    "bbox_ymax",
+    "patch_width",
+    "patch_height",
+    "is_augmented",
+]
+
+# Tambahan margin di sekitar bbox (fraksi sisi bbox) supaya konteks jalan ikut.
+DEFAULT_PADDING = 0.10
+
+
+def load_image(path: str | Path) -> np.ndarray:
+    """Baca citra BGR dengan OpenCV; raise jika gagal dibuka."""
+    img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if img is None:
+        raise FileNotFoundError(f"gagal membaca citra: {path}")
+    return img
+
+
+def crop_bbox(
+    image: np.ndarray,
+    bbox: tuple[int, int, int, int],
+    padding: float = DEFAULT_PADDING,
+) -> np.ndarray:
+    """Crop bbox dengan margin `padding`, lalu clip ke batas citra.
+
+    Ukuran hasil belum di-resize; lihat `resize_patch`.
+    """
+    h, w = image.shape[:2]
+    xmin, ymin, xmax, ymax = bbox
+    pad_x = int(round((xmax - xmin) * padding))
+    pad_y = int(round((ymax - ymin) * padding))
+    x1 = max(0, xmin - pad_x)
+    y1 = max(0, ymin - pad_y)
+    x2 = min(w, xmax + pad_x)
+    y2 = min(h, ymax + pad_y)
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError(f"bbox tidak valid setelah clipping: {(x1, y1, x2, y2)}")
+    return image[y1:y2, x1:x2].copy()
+
+
+def resize_patch(patch: np.ndarray, size: int) -> np.ndarray:
+    """Resize patch menjadi persegi `size x size` (interpolasi area)."""
+    return cv2.resize(patch, (size, size), interpolation=cv2.INTER_AREA)
+
+
+def make_augmentations(patch: np.ndarray) -> dict[str, np.ndarray]:
+    """Augmentasi ringan untuk patch training: flip horizontal & rotasi 90 derajat.
+
+    Kunci dict dipakai sebagai suffix nama file. Patch validasi/test tidak
+    diaugmentasi agar evaluasi tetap bersih.
+    """
+    return {
+        "flip_h": cv2.flip(patch, 1),
+        "rot90": cv2.rotate(patch, cv2.ROTATE_90_CLOCKWISE),
+    }
+
+
+def patch_filename(image_id: str, object_index: int, suffix: str = "") -> str:
+    """Nama file patch unik & aman filesystem: `<stem>_<country>_<obj>[_suffix].jpg`.
+
+    `image_id` berbentuk `<country>/<stem>`; karena stem RDD2020 sudah memuat
+    nama negara (Czech_000021), urutan dibalik agar tidak jadi
+    `Czech_Czech_000021`. Separator path tetap diganti '_' agar aman.
+    """
+    country, _, stem = image_id.partition("/")
+    base = f"{stem}_{country}" if country else image_id.replace("/", "_")
+    tail = f"_{suffix}" if suffix else ""
+    return f"{base}_{int(object_index):02d}{tail}.jpg"
+
+
+
+def save_patch(patch: np.ndarray, out_path: str | Path) -> Path:
+    """Simpan patch sebagai JPEG (kualitas 95) dan kembalikan path-nya."""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    ok = cv2.imwrite(str(out_path), patch, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+    if not ok:
+        raise IOError(f"gagal menyimpan patch: {out_path}")
+    return out_path
