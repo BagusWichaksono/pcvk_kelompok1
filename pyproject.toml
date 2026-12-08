@@ -1,31 +1,28 @@
 # Konfigurasi proyek Python (metadata + dependency).
-# Catatan: dependency BELUM diinstal pada fase A; hanya dideklarasikan.
 
 [project]
 name = "road-damage-svm"
-version = "0.1.0"
-description = "Klasifikasi kerusakan jalan (RDD2020) dengan fitur HOG dan SVM"
-requires-python = ">=3.10"
+version = "1.0.0"
+description = "Klasifikasi patch kerusakan jalan (RDD2020) dengan fitur warna, GLCM, LTP dan SVM"
+requires-python = ">=3.12"
 
 dependencies = [
     "numpy",
-    "pandas",
-    "opencv-python",
+    "opencv-python-headless",
+    "pillow",
     "scikit-learn",
-    "scikit-image",
     "matplotlib",
-    "seaborn",
     "pyyaml",
     "joblib",
-    "tqdm",
-    "streamlit",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest",
-    "jupyter",
-    "ipykernel",
+    "httpx",
 ]
 
 [tool.pytest.ini_options]

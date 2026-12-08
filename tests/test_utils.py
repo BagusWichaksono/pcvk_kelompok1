@@ -29,7 +29,7 @@ def test_load_config_reads_base_yaml() -> None:
 def test_resolve_path_relative_to_repo_root() -> None:
     """Path relatif diubah menjadi absolut terhadap root repo."""
     assert resolve_path("configs/base.yaml") == REPO_ROOT / "configs" / "base.yaml"
-    absolute = Path("D:/tmp/x")
+    absolute = REPO_ROOT / "configs" / "base.yaml"
     assert resolve_path(absolute) == absolute
 
 

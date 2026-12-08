@@ -40,6 +40,33 @@ def load_image(path: str | Path) -> np.ndarray:
     return img
 
 
+def ensure_bgr_uint8(image: np.ndarray) -> np.ndarray:
+    """Validasi & normalisasi citra menjadi BGR uint8 3-kanal.
+
+    Menerima citra berwarna (BGR) atau grayscale (2D, akan dijadikan 3 kanal).
+    Menolak citra kosong, bukan array, atau jumlah kanal tidak didukung.
+    """
+    if not isinstance(image, np.ndarray):
+        raise TypeError("citra harus berupa numpy array")
+    if image.size == 0 or image.ndim not in (2, 3):
+        raise ValueError(f"citra tidak valid: shape={getattr(image, 'shape', None)}")
+    if image.ndim == 3 and image.shape[2] not in (1, 3):
+        raise ValueError(f"jumlah kanal tidak didukung: {image.shape[2]}")
+    if image.dtype != np.uint8:
+        image = np.clip(image, 0, 255).astype(np.uint8)
+    if image.ndim == 2:
+        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    if image.shape[2] == 1:
+        return cv2.cvtColor(image[:, :, 0], cv2.COLOR_GRAY2BGR)
+    return image
+
+
+def to_grayscale(image: np.ndarray) -> np.ndarray:
+    """Ubah citra BGR/grayscale menjadi grayscale uint8 (2D)."""
+    img = ensure_bgr_uint8(image)
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
 def crop_bbox(
     image: np.ndarray,
     bbox: tuple[int, int, int, int],

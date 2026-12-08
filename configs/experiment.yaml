@@ -1,0 +1,81 @@
+# Konfigurasi eksperimen Fase C (T12/T20).
+# Semua parameter fitur dan eksperimen dikunci di sini; training dan prediksi
+# wajib memakai nilai yang sama.
+
+seed: 42
+
+data:
+  patches_csv: archive/manifests/patches.csv
+  qc_csv: archive/manifests/rejected_samples_qc.csv
+  features_dir: archive/features
+  # Patch augmentasi tidak dipakai pada baseline SVM (dicatat sebagai opsi
+  # eksperimen lanjutan) agar perbandingan antar-skenario adil dan tuning wajar.
+  include_augmented: false
+  # QC hanya menandai, tidak menghapus. Set true bila tim memutuskan membuang
+  # patch "nyaris seragam" dari training (lihat laporan QC).
+  exclude_qc_flagged: false
+
+preprocess:
+  patch_size: 128
+
+features:
+  color:
+    space: RGB              # input API BGR (OpenCV) -> dikonversi ke RGB
+    stats: [mean, std, skewness, kurtosis, entropy, range]
+    entropy_bins: 256
+  glcm:
+    grayscale: true
+    levels: 16              # quantize 256 -> 16 level
+    distance: 1
+    angles: [0, 45, 90, 135]
+    symmetric: true
+    normed: true
+    props: [asm, contrast, correlation, entropy]
+  ltp:
+    grayscale: true
+    radius: 1
+    neighbors: 8
+    threshold: 5            # toleransi +/- 5 level intensitas
+    uniform: true           # pola dengan <= 2 transisi bit
+    bins: 59                # 58 pola uniform + 1 non-uniform, per upper/lower
+
+# T20: skenario pembanding fitur (dikunci).
+scenarios:
+  C1_color:
+    descriptors: [color]
+  C2_glcm:
+    descriptors: [glcm]
+  C3_ltp:
+    descriptors: [ltp]
+  C4_color_glcm:
+    descriptors: [color, glcm]
+  C5_color_glcm_ltp:
+    descriptors: [color, glcm, ltp]
+
+kernels: [linear, rbf]
+
+svm:
+  class_weight: balanced
+  cache_size: 1000
+  grids:
+    linear:
+      C: [0.1, 1, 10]
+    rbf:
+      C: [1, 10]
+      gamma: [scale, 0.01]
+
+cv:
+  strategy: stratified_group
+  n_splits: 3
+  shuffle: true
+
+selection:
+  # Model dipilih dari validation set, TIDAK dari test.
+  metric: f1_macro
+
+paths:
+  results_dir: reports/experiment_results
+  figures_dir: reports/figures
+  models_dir: artifacts/models
+  metrics_dir: artifacts/metrics
+  metadata_dir: artifacts/metadata
