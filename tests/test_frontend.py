@@ -27,7 +27,6 @@ REQUIRED_IDS = [
     "metrics-body",
     "metrics-accuracy",
     "metrics-f1",
-    "health-badge",
 ]
 
 

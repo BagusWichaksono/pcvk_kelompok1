@@ -1,9 +1,12 @@
-/* Frontend klasifikasi patch kerusakan jalan (T31). */
+/* Frontend klasifikasi patch kerusakan jalan (T31) + sidebar navigasi halaman. */
 (() => {
   "use strict";
 
+  document.body.classList.add("js");
+
   const MAX_BYTES = 5 * 1024 * 1024;
   const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png"];
+  const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const CLASS_COLORS = {
     D00: "#1f6feb",
@@ -12,6 +15,14 @@
     D40: "#b42318",
   };
 
+  const SECTION_TITLES = {
+    "upload-section": "Unggah Patch",
+    "result-section": "Hasil Klasifikasi",
+    "metrics-section": "Metrik Model",
+    "classes-section": "Empat Kelas",
+  };
+
+  /* ---------- elemen ---------- */
   const dropZone = document.getElementById("drop-zone");
   const fileInput = document.getElementById("file-input");
   const previewWrap = document.getElementById("preview-wrap");
@@ -21,7 +32,6 @@
   const predictBtn = document.getElementById("predict-btn");
   const statusEl = document.getElementById("status");
   const errorBox = document.getElementById("error-box");
-  const healthBadge = document.getElementById("health-badge");
 
   const resultSection = document.getElementById("result-section");
   const resultClass = document.getElementById("result-class");
@@ -31,10 +41,145 @@
   const scoresSection = document.getElementById("scores-section");
   const scoresList = document.getElementById("scores-list");
 
+  const sidebar = document.getElementById("sidebar");
+  const overlay = document.getElementById("sidebar-overlay");
+  const menuToggle = document.getElementById("menu-toggle");
+  const topbarPage = document.getElementById("topbar-page");
+  const navLinks = Array.from(document.querySelectorAll(".nav-link"));
+  const pageSections = Array.from(document.querySelectorAll("main > [data-page]"));
+  const resultNavLink = navLinks.find((link) => link.dataset.section === "result-section");
+
   let selectedFile = null;
   let previewUrl = null;
+  let currentPage = "main";
 
-  /* ---------- util ---------- */
+  /* ============================================================
+     SIDEBAR / DRAWER
+     ============================================================ */
+  function openDrawer() {
+    sidebar.classList.add("is-open");
+    overlay.hidden = false;
+    menuToggle.setAttribute("aria-expanded", "true");
+    document.body.classList.add("drawer-open");
+  }
+
+  function closeDrawer() {
+    sidebar.classList.remove("is-open");
+    overlay.hidden = true;
+    menuToggle.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("drawer-open");
+  }
+
+  function toggleDrawer() {
+    if (sidebar.classList.contains("is-open")) closeDrawer();
+    else openDrawer();
+  }
+
+  menuToggle.addEventListener("click", toggleDrawer);
+  overlay.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeDrawer();
+  });
+
+  /* ============================================================
+     NAVIGASI DUA HALAMAN (main / info)
+     main = unggah + hasil · info = metrik + empat kelas
+     ============================================================ */
+  function setResultNavEnabled(enabled) {
+    if (!resultNavLink) return;
+    resultNavLink.classList.toggle("is-disabled", !enabled);
+    if (enabled) resultNavLink.removeAttribute("aria-disabled");
+    else resultNavLink.setAttribute("aria-disabled", "true");
+  }
+
+  function setActiveSection(id) {
+    navLinks.forEach((link) => {
+      const active = link.dataset.section === id;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    if (SECTION_TITLES[id]) topbarPage.textContent = SECTION_TITLES[id];
+  }
+
+  function showPage(page) {
+    currentPage = page;
+    pageSections.forEach((section) => {
+      section.classList.toggle("is-page-active", section.dataset.page === page);
+    });
+  }
+
+  function scrollToBehavior() {
+    return REDUCED_MOTION ? "auto" : "smooth";
+  }
+
+  function navigateTo(link) {
+    const page = link.dataset.page || "main";
+    const targetId = link.dataset.section;
+    const target = document.getElementById(targetId);
+
+    showPage(page);
+    setActiveSection(targetId);
+
+    const doScroll = () => {
+      if (target && targetId !== "upload-section" && !target.hidden) {
+        target.scrollIntoView({ behavior: scrollToBehavior(), block: "start" });
+      } else {
+        window.scrollTo({ top: 0, behavior: scrollToBehavior() });
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(doScroll));
+  }
+
+  let spyTicking = false;
+
+  function updateActiveSection() {
+    spyTicking = false;
+    const pageLinks = navLinks.filter(
+      (link) => (link.dataset.page || "main") === currentPage
+    );
+    const visible = pageLinks
+      .map((link) => document.getElementById(link.dataset.section))
+      .filter((section) => section && section.getClientRects().length > 0)
+      .sort((a, b) => a.offsetTop - b.offsetTop);
+    if (!visible.length) return;
+    let current = visible[0];
+    const marker = window.scrollY + 170;
+    visible.forEach((section) => {
+      if (section.offsetTop <= marker) current = section;
+    });
+    if (
+      visible.length > 1 &&
+      document.documentElement.scrollHeight > window.innerHeight + 24 &&
+      window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8
+    ) {
+      current = visible[visible.length - 1];
+    }
+    setActiveSection(current.id);
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (spyTicking) return;
+      spyTicking = true;
+      requestAnimationFrame(updateActiveSection);
+    },
+    { passive: true }
+  );
+
+  navLinks.forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (link.classList.contains("is-disabled")) return;
+      closeDrawer();
+      navigateTo(link);
+    });
+  });
+
+  /* ============================================================
+     UTIL
+     ============================================================ */
   function showError(message) {
     errorBox.textContent = message;
     errorBox.hidden = false;
@@ -67,7 +212,25 @@
     return fallback;
   }
 
-  /* ---------- file handling ---------- */
+  function animateNumber(element, target, format, duration = 900) {
+    if (REDUCED_MOTION) {
+      element.textContent = format(target);
+      return;
+    }
+    const start = performance.now();
+    function frame(now) {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      element.textContent = format(target * eased);
+      if (progress < 1) requestAnimationFrame(frame);
+      else element.textContent = format(target);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ============================================================
+     FILE HANDLING
+     ============================================================ */
   function validateFile(file) {
     if (!ALLOWED_TYPES.includes(file.type) && !/\.(jpe?g|png)$/i.test(file.name)) {
       return "Tipe file tidak didukung. Gunakan gambar JPG, JPEG, atau PNG.";
@@ -97,6 +260,7 @@
     predictBtn.disabled = false;
     setStatus("Siap diklasifikasi.");
     resultSection.hidden = true;
+    setResultNavEnabled(false);
   }
 
   function resetFile() {
@@ -109,6 +273,7 @@
     previewWrap.hidden = true;
     predictBtn.disabled = true;
     resultSection.hidden = true;
+    setResultNavEnabled(false);
     fileInput.value = "";
     setStatus("");
     clearError();
@@ -147,7 +312,9 @@
 
   clearBtn.addEventListener("click", resetFile);
 
-  /* ---------- prediction ---------- */
+  /* ============================================================
+     PREDIKSI
+     ============================================================ */
   function renderScores(scores) {
     if (!Array.isArray(scores) || scores.length === 0) {
       scoresSection.hidden = true;
@@ -156,9 +323,11 @@
     const sorted = [...scores].sort((a, b) => b.score - a.score);
     const maxAbs = Math.max(...sorted.map((s) => Math.abs(s.score)), 1e-9);
     scoresList.innerHTML = "";
-    sorted.forEach((item) => {
+
+    sorted.forEach((item, index) => {
       const li = document.createElement("li");
       li.className = "score-row";
+      li.style.animationDelay = `${index * 55}ms`;
 
       const label = document.createElement("span");
       label.textContent = item.class_id;
@@ -167,8 +336,7 @@
       bar.className = "score-bar";
       const fill = document.createElement("span");
       fill.className = "score-fill";
-      const width = Math.max(2, (Math.abs(item.score) / maxAbs) * 100);
-      fill.style.width = `${width}%`;
+      fill.style.width = "0%";
       fill.style.opacity = item.score < 0 ? "0.45" : "1";
       bar.appendChild(fill);
 
@@ -178,6 +346,11 @@
 
       li.append(label, bar, value);
       scoresList.appendChild(li);
+
+      const width = Math.max(2, (Math.abs(item.score) / maxAbs) * 100);
+      requestAnimationFrame(() => {
+        fill.style.width = `${width}%`;
+      });
     });
     scoresSection.hidden = false;
   }
@@ -209,11 +382,18 @@
       resultDesc.textContent = payload.class_description || "";
       resultModel.textContent = payload.model_name ? `Model: ${payload.model_name}` : "";
       renderScores(payload.decision_scores);
+
       resultSection.hidden = false;
-      resultSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      setResultNavEnabled(true);
       setStatus("Selesai.");
+      resultSection.scrollIntoView({
+        behavior: REDUCED_MOTION ? "auto" : "smooth",
+        block: "start",
+      });
+      setActiveSection("result-section");
     } catch (error) {
       resultSection.hidden = true;
+      setResultNavEnabled(false);
       setStatus("");
       showError(
         error instanceof TypeError
@@ -227,23 +407,18 @@
 
   predictBtn.addEventListener("click", classify);
 
-  /* ---------- health & metrics ---------- */
-  async function loadHealth() {
+  /* ============================================================
+     HEALTH & METRICS
+     ============================================================ */
+  async function checkHealth() {
     try {
       const response = await fetch("/api/health");
       const data = await response.json();
-      if (data.model_loaded) {
-        healthBadge.textContent = "Model siap";
-        healthBadge.className = "badge badge-ok";
-        healthBadge.title = data.model_name || "";
-      } else {
-        healthBadge.textContent = "Model belum tersedia";
-        healthBadge.className = "badge badge-error";
-        healthBadge.title = data.error || "Jalankan training lalu mulai ulang server.";
+      if (!data.model_loaded) {
+        console.warn("Model belum tersedia:", data.error || "jalankan training lalu mulai ulang server.");
       }
     } catch {
-      healthBadge.textContent = "Server tidak terjangkau";
-      healthBadge.className = "badge badge-error";
+      console.warn("Server tidak terjangkau saat memeriksa status model.");
     }
   }
 
@@ -253,14 +428,18 @@
 
   async function loadMetrics() {
     const body = document.getElementById("metrics-body");
+    const accuracyEl = document.getElementById("metrics-accuracy");
+    const f1El = document.getElementById("metrics-f1");
+    const samplesEl = document.getElementById("metrics-samples");
     try {
       const response = await fetch("/api/metrics");
       if (!response.ok) throw new Error("metrik belum tersedia");
       const data = await response.json();
       const test = data.test || {};
-      document.getElementById("metrics-accuracy").textContent = percent(test.accuracy ?? 0);
-      document.getElementById("metrics-f1").textContent = percent(test.macro_f1 ?? 0);
-      document.getElementById("metrics-samples").textContent = String(test.n_samples ?? "—");
+
+      animateNumber(accuracyEl, Number(test.accuracy ?? 0), (value) => percent(value));
+      animateNumber(f1El, Number(test.macro_f1 ?? 0), (value) => percent(value));
+      animateNumber(samplesEl, Number(test.n_samples ?? 0), (value) => String(Math.round(value)));
 
       body.innerHTML = "";
       Object.entries(test.per_class || {}).forEach(([cls, values]) => {
@@ -281,6 +460,11 @@
     }
   }
 
-  loadHealth();
+  /* ============================================================
+     INIT
+     ============================================================ */
+  setResultNavEnabled(false);
+  updateActiveSection();
+  checkHealth();
   loadMetrics();
 })();
