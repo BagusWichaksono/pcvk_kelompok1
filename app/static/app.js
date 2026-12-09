@@ -39,47 +39,17 @@
   const resultDesc = document.getElementById("result-desc");
   const resultModel = document.getElementById("result-model");
   const scoresSection = document.getElementById("scores-section");
+  const scoresChart = document.getElementById("scores-chart");
   const scoresList = document.getElementById("scores-list");
 
-  const sidebar = document.getElementById("sidebar");
-  const overlay = document.getElementById("sidebar-overlay");
-  const menuToggle = document.getElementById("menu-toggle");
-  const topbarPage = document.getElementById("topbar-page");
   const navLinks = Array.from(document.querySelectorAll(".nav-link"));
+  const brandLink = document.querySelector(".topbar-brand");
   const pageSections = Array.from(document.querySelectorAll("main > [data-page]"));
   const resultNavLink = navLinks.find((link) => link.dataset.section === "result-section");
 
   let selectedFile = null;
   let previewUrl = null;
   let currentPage = "main";
-
-  /* ============================================================
-     SIDEBAR / DRAWER
-     ============================================================ */
-  function openDrawer() {
-    sidebar.classList.add("is-open");
-    overlay.hidden = false;
-    menuToggle.setAttribute("aria-expanded", "true");
-    document.body.classList.add("drawer-open");
-  }
-
-  function closeDrawer() {
-    sidebar.classList.remove("is-open");
-    overlay.hidden = true;
-    menuToggle.setAttribute("aria-expanded", "false");
-    document.body.classList.remove("drawer-open");
-  }
-
-  function toggleDrawer() {
-    if (sidebar.classList.contains("is-open")) closeDrawer();
-    else openDrawer();
-  }
-
-  menuToggle.addEventListener("click", toggleDrawer);
-  overlay.addEventListener("click", closeDrawer);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeDrawer();
-  });
 
   /* ============================================================
      NAVIGASI DUA HALAMAN (main / info)
@@ -99,7 +69,6 @@
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
-    if (SECTION_TITLES[id]) topbarPage.textContent = SECTION_TITLES[id];
   }
 
   function showPage(page) {
@@ -172,10 +141,16 @@
     link.addEventListener("click", (event) => {
       event.preventDefault();
       if (link.classList.contains("is-disabled")) return;
-      closeDrawer();
       navigateTo(link);
     });
   });
+
+  if (brandLink) {
+    brandLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigateTo(brandLink);
+    });
+  }
 
   /* ============================================================
      UTIL
@@ -255,6 +230,7 @@
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(file);
     preview.src = previewUrl;
+    dropZone.hidden = true;
     previewWrap.hidden = false;
     fileInfo.textContent = `${file.name} · ${formatBytes(file.size)}`;
     predictBtn.disabled = false;
@@ -271,6 +247,7 @@
     }
     preview.removeAttribute("src");
     previewWrap.hidden = true;
+    dropZone.hidden = false;
     predictBtn.disabled = true;
     resultSection.hidden = true;
     setResultNavEnabled(false);
@@ -315,6 +292,91 @@
   /* ============================================================
      PREDIKSI
      ============================================================ */
+  function renderScoresChart(sorted) {
+    if (!scoresChart) return;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const width = 560;
+    const height = 210;
+    const pad = { top: 24, right: 18, bottom: 32, left: 46 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    const values = sorted.map((s) => Number(s.score));
+    const maxVal = Math.max(0, ...values);
+    const minVal = Math.min(0, ...values);
+    const span = Math.max(maxVal - minVal, 1e-6);
+    const zeroY = pad.top + (maxVal / span) * plotH;
+
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("class", "scores-svg");
+
+    const ticks = [maxVal, 0, minVal].filter(
+      (v, i, arr) => arr.findIndex((x) => Math.abs(x - v) < 1e-6) === i
+    );
+    ticks.forEach((tickVal) => {
+      const y = pad.top + ((maxVal - tickVal) / span) * plotH;
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("x1", pad.left);
+      line.setAttribute("x2", width - pad.right);
+      line.setAttribute("y1", y);
+      line.setAttribute("y2", y);
+      line.setAttribute("class", Math.abs(tickVal) < 1e-6 ? "chart-zero" : "chart-grid");
+      svg.appendChild(line);
+
+      const text = document.createElementNS(svgNS, "text");
+      text.setAttribute("x", pad.left - 8);
+      text.setAttribute("y", y + 4);
+      text.setAttribute("text-anchor", "end");
+      text.setAttribute("class", "chart-axis-text");
+      text.textContent = tickVal.toFixed(2);
+      svg.appendChild(text);
+    });
+
+    const slotW = plotW / sorted.length;
+    const barW = Math.min(64, slotW * 0.56);
+
+    sorted.forEach((item, index) => {
+      const val = Number(item.score);
+      const color = CLASS_COLORS[item.class_id] || "#2563eb";
+      const cx = pad.left + slotW * (index + 0.5);
+      const x = cx - barW / 2;
+      const valY = pad.top + ((maxVal - val) / span) * plotH;
+      const barY = val >= 0 ? valY : zeroY;
+      const barH = Math.max(3, Math.abs(valY - zeroY));
+
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", x);
+      rect.setAttribute("y", barY);
+      rect.setAttribute("width", barW);
+      rect.setAttribute("height", barH);
+      rect.setAttribute("rx", 6);
+      rect.setAttribute("fill", color);
+      rect.setAttribute("fill-opacity", val < 0 ? "0.45" : "0.92");
+      rect.setAttribute("class", "chart-bar");
+      svg.appendChild(rect);
+
+      const valLabel = document.createElementNS(svgNS, "text");
+      valLabel.setAttribute("x", cx);
+      valLabel.setAttribute("y", val >= 0 ? barY - 6 : barY + barH + 14);
+      valLabel.setAttribute("text-anchor", "middle");
+      valLabel.setAttribute("class", "chart-value-text");
+      valLabel.textContent = val.toFixed(2);
+      svg.appendChild(valLabel);
+
+      const clsLabel = document.createElementNS(svgNS, "text");
+      clsLabel.setAttribute("x", cx);
+      clsLabel.setAttribute("y", height - 8);
+      clsLabel.setAttribute("text-anchor", "middle");
+      clsLabel.setAttribute("class", "chart-class-text");
+      clsLabel.textContent = item.class_id;
+      svg.appendChild(clsLabel);
+    });
+
+    scoresChart.innerHTML = "";
+    scoresChart.appendChild(svg);
+  }
+
   function renderScores(scores) {
     if (!Array.isArray(scores) || scores.length === 0) {
       scoresSection.hidden = true;
@@ -322,6 +384,7 @@
     }
     const sorted = [...scores].sort((a, b) => b.score - a.score);
     const maxAbs = Math.max(...sorted.map((s) => Math.abs(s.score)), 1e-9);
+    renderScoresChart(sorted);
     scoresList.innerHTML = "";
 
     sorted.forEach((item, index) => {
@@ -383,14 +446,14 @@
       resultModel.textContent = payload.model_name ? `Model: ${payload.model_name}` : "";
       renderScores(payload.decision_scores);
 
+      showPage("main");
       resultSection.hidden = false;
       setResultNavEnabled(true);
       setStatus("Selesai.");
-      resultSection.scrollIntoView({
-        behavior: REDUCED_MOTION ? "auto" : "smooth",
-        block: "start",
-      });
       setActiveSection("result-section");
+      requestAnimationFrame(() => {
+        resultSection.scrollIntoView({ behavior: scrollToBehavior(), block: "start" });
+      });
     } catch (error) {
       resultSection.hidden = true;
       setResultNavEnabled(false);
@@ -464,6 +527,7 @@
      INIT
      ============================================================ */
   setResultNavEnabled(false);
+  showPage("main");
   updateActiveSection();
   checkHealth();
   loadMetrics();
